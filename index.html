@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>دفتر کل بار</title>
+<meta name="claude:search" content="دفتر روزانه بار اتوبوس با تاریخ شمسی، کرایه، کمیسیون، صافی، انعام و دفتر خرج‌کرد. دکمه‌های درشت و ساده، گزارش و خروجی PDF و اکسل.">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="دفتر بار">
+<style>
+:root{--bg:#f4f1ea;--card:#fff;--ink:#111;--mute:#4d4d4d;--line:#c9c4b8;--acc:#0b6b3a;--on:#fff;--bad:#b00020;--soft:#e3f3e8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:19px/1.7 -apple-system,Tahoma,sans-serif}
+main{max-width:640px;margin:auto;padding:calc(12px + env(safe-area-inset-top)) 12px 120px}
+h1{font-size:24px;margin:4px 0}h2{font-size:20px;margin:20px 0 8px}
+button,input,select{font:inherit;color:inherit;border:2px solid var(--line);border-radius:14px;background:var(--card);padding:8px 12px;min-height:54px;max-width:100%}
+input,select{width:100%}label{display:block;font-weight:700;margin-top:12px}
+button.p{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:700}button.d{color:var(--bad);border-color:var(--bad)}
+button.big{width:100%;min-height:66px;font-size:22px;margin:6px 0}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1;min-width:0}
+.card{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:12px 14px;margin:10px 0}
+.kv{display:flex;justify-content:space-between;gap:8px}.mute{color:var(--mute);font-size:16px}.b{font-weight:700}
+.in{color:var(--acc)}.out{color:var(--bad)}.final{background:var(--soft);border-color:var(--acc);font-size:24px;text-align:center}
+.final b{display:block;font-size:34px;color:var(--acc)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-height:200px;overflow:auto}.chips button{min-height:46px;padding:4px 12px}
+nav{position:fixed;bottom:0;inset-inline:0;display:flex;gap:4px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:var(--card);border-top:2px solid var(--line)}
+nav button{flex:1;font-size:15px;line-height:1.4;padding:4px}nav button span{display:block;font-size:24px}nav button.on{background:var(--acc);color:var(--on);border-color:var(--acc)}
+#status{font-size:15px;color:var(--mute)}
+dialog{width:min(600px,96vw);max-height:92vh;border:2px solid var(--line);border-radius:18px;background:var(--bg);color:var(--ink);padding:14px}
+dialog::backdrop{background:#0009}
+textarea{width:100%;font:inherit;border:2px solid var(--line);border-radius:14px;padding:10px;background:#fff;color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+<h1>دفتر کل بار</h1>
+<div id="status">در حال باز کردن دفتر…</div>
+<div id="view"></div>
+</main>
+<nav><button data-t="day" class="on"><span>📒</span>بارها</button><button data-t="exp"><span>💸</span>خرج‌کرد</button><button data-t="rep"><span>📊</span>گزارش</button><button data-t="set"><span>💾</span>پشتیبان</button></nav>
+<dialog id="dlg"></dialog>
+<script>
+const WH=["رویال","دیدارسیر","۷ صدیقی","۷ کشاورز","ایران پیما","۱۰","سیر و سفر","۱۱","گیتی پیما","پیک صبا","۹","۸","کالا رسان","۵ حامد","۵ جهان","جوانسیر","جوانسیر علیرضا","۴","همسفر","۱۶","۲","ایران عدل","گیتی نورد","فرید","مصطفی","ابراهیم دفتر","بهمن دفتر","حسین دفتر","دفتر","دستی","سایر"];
+const M=["فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const en=s=>String(s??"").replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776).replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632);
+const num=s=>Number(en(s).replace(/[^\d]/g,""))||0;
+const fa=n=>(Number(n)||0).toLocaleString("fa-IR");
+const faD=s=>String(s).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[d]);
+const pad=n=>String(n).padStart(2,"0");
+function today(){const p={};new Intl.DateTimeFormat("en-US-u-ca-persian",{timeZone:"Asia/Tehran",year:"numeric",month:"numeric",day:"numeric"}).formatToParts(new Date()).forEach(x=>p[x.type]=x.value);return `${parseInt(p.year)}-${pad(p.month)}-${pad(p.day)}`}
+const mlen=(y,m)=>m<=6?31:m<12?30:[1,5,9,13,17,22,26,30].includes(y%33)?30:29;
+function shift(d,n){let[y,m,x]=d.split("-").map(Number);x+=n;if(x<1){m--;if(m<1){m=12;y--}x=mlen(y,m)}else if(x>mlen(y,m)){x=1;m++;if(m>12){m=1;y++}}return `${y}-${pad(m)}-${pad(x)}`}
+const show=d=>faD(d.replace(/-/g,"/"));
+
+let months={},lists={wh:[]},ready=false,tab="day",date=today(),from=date.slice(0,8)+"01",to=date,filter="";
+const allWH=()=>[...new Set([...WH,...(lists.wh||[])])];
+// بارهای دستی ثبت‌شده در نسخه قبل به فهرست بارها منتقل می‌شوند
+const day=d=>{const x=months["m"+d.slice(0,7)]?.days?.[d.slice(8)]||{};return{rows:[...(x.rows||[]),...(x.hand||[]).map(h=>({wh:"دستی",fare:h.fare||0,pre:0,com:0,note:[h.what,h.pay,h.note].filter(Boolean).join(" - ")}))],tip:x.tip||0,exp:x.exp||[]}};
+const copy=o=>JSON.parse(JSON.stringify(o));
+const KEY="daftar-bar";
+function persist(m,l){ // اول ذخیره، بعد نمایش؛ اگر ذخیره نشد چیزی عوض نمی‌شود
+  try{const t=JSON.stringify({months:m,lists:l});localStorage.setItem(KEY,t);if(localStorage.getItem(KEY)!==t)throw 0}
+  catch(e){$("#status").textContent="⚠️ ذخیره نشد! حافظه گوشی را بررسی کنید.";alert("ذخیره نشد! حافظه گوشی را بررسی کنید.");return false}
+  months=m;lists=l;$("#status").textContent="✓ روی گوشی ذخیره شد";return true}
+function saveDay(d,v){const m=copy(months),id="m"+d.slice(0,7);m[id]??={days:{}};m[id].days[d.slice(8)]=v;return persist(m,lists)}
+const sum=(a,f)=>a.reduce((t,x)=>t+(f(x)||0),0);
+const full=r=>(r.fare||0)+(r.pre||0);
+function totals(rows){const fare=sum(rows,r=>r.fare),pre=sum(rows,r=>r.pre),com=sum(rows,r=>r.com);return{fare,pre,all:fare+pre,com,net:fare+pre-com}}
+const line=(l,v,c="")=>`<div class="kv ${c}"><span>${l}</span><b>${fa(v)}</b></div>`;
+const final=v=>`<div class="card final">کل صافی<b dir="ltr">${fa(v)}</b><span class="mute">تومان</span></div>`;
+const totalCard=(t,title)=>`<div class="card"><div class="b">${title}</div>${line("کرایه",t.fare)}${line("پیشکرایه",t.pre)}${line("💰 کل مبلغ",t.all)}${line("➖ کمیسیون",t.com,"out")}${line("✅ صافی",t.net,"in")}</div>`;
+const dateSel=(id,v)=>{const[y,m,d]=v.split("-").map(Number);const o=(a,s,f)=>a.map(i=>`<option value="${i}"${i==s?" selected":""}>${f(i)}</option>`).join("");const r=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);
+return `<div class="row" data-date="${id}"><select aria-label="روز">${o(r(1,mlen(y,m)),d,faD)}</select><select aria-label="ماه">${o(r(1,12),m,i=>M[i-1])}</select><select aria-label="سال">${o(r(1402,Math.max(1415,y)),y,faD)}</select></div>`};
+const dayNav=()=>`${dateSel("date",date)}<div class="row" style="margin-top:8px"><button data-a="prev">▶ دیروز</button><button data-a="today">امروز</button><button data-a="next">فردا ◀</button></div>`;
+const expCard=(e,d,i)=>`<div class="card" ${i!=null?`data-a="exp" data-i="${i}" role="button" tabindex="0"`:""}><div class="kv"><b>${esc(e.title)}</b><b class="out">${fa(e.fare)}</b></div><div class="mute">${d?show(d)+" ":""}${esc(e.note)}</div></div>`;
+
+function render(){
+  if(!ready)return;
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===tab));
+  const V=$("#view");
+  if(tab==="day"){
+    const x=day(date),t=totals(x.rows);
+    V.innerHTML=`${dayNav()}<button class="p big" data-a="row">➕ بار جدید</button>
+    ${x.rows.map((r,i)=>`<div class="card" data-a="row" data-i="${i}" role="button" tabindex="0"><div class="b">📦 ${esc(r.wh)}</div>${line("کرایه",r.fare)}${line("پیشکرایه",r.pre)}${line("کمیسیون",r.com,"out")}${line("صافی",full(r)-r.com,"in")}<div class="mute">${esc(r.note)}</div></div>`).join("")||'<p class="mute">برای این روز باری ثبت نشده.</p>'}
+    <form id="tip" class="card"><label style="margin-top:0">🤝 انعام امروز (تومان)</label><div class="row"><input inputmode="numeric" class="money" aria-label="انعام" value="${x.tip?fa(x.tip):""}"><button class="p" style="flex:0 0 90px">ثبت</button></div></form>
+    ${totalCard(t,"جمع روز "+show(date))}<div class="card">${line("🤝 انعام",x.tip,"out")}</div>${final(t.net-x.tip)}
+    <div class="row"><button data-a="td">📝 متن</button><button data-a="xd">📗 اکسل</button><button data-a="pd">📄 PDF</button></div>`;
+  }else if(tab==="exp"){
+    const R=month(),total=sum(R.exp,e=>e.fare);
+    V.innerHTML=`<h2>دفتر خرج‌کرد</h2>${dayNav()}<button class="p big" data-a="exp">➕ خرج جدید</button>
+    ${day(date).exp.map((e,i)=>expCard(e,"",i)).join("")||'<p class="mute">برای این روز خرجی ثبت نشده.</p>'}
+    <div class="card final">جمع خرج ${M[+date.slice(5,7)-1]}<b class="out">${fa(total)}</b></div>
+    ${R.exp.length?`<h2>همه خرج‌های این ماه</h2>${R.exp.map(e=>expCard(e,e.d)).join("")}`:""}`;
+  }else if(tab==="rep"){
+    const R=range(from,to,filter),t=totals(R.rows),tips=sum(R.days,x=>x.tip),ex=sum(R.exp,e=>e.fare);
+    const by=[...new Set(R.rows.map(r=>r.wh))].map(w=>totalCard(totals(R.rows.filter(r=>r.wh===w)),"📦 "+esc(w))).join("");
+    V.innerHTML=`<label>از تاریخ</label>${dateSel("from",from)}<label>تا تاریخ</label>${dateSel("to",to)}<label>انبار<select id="filter"><option value="">همه انبارها</option>${allWH().map(w=>`<option${w===filter?" selected":""}>${esc(w)}</option>`).join("")}</select></label>
+    ${totalCard(t,"جمع کل")}${filter?"":`<div class="card">${line("🤝 انعام",tips,"out")}${line("💸 خرج‌کرد",ex,"out")}</div>${final(t.net-tips)}`}
+    <div class="row"><button class="p" data-a="tr">📝 متن</button><button class="p" data-a="xr">📗 اکسل</button><button class="p" data-a="pr">📄 PDF</button></div>
+    <h2>هر انبار</h2>${by||'<p class="mute">در این تاریخ‌ها باری نیست.</p>'}`;
+  }else{
+    const last=+localStorage.getItem(KEY+"-bk");
+    V.innerHTML=`<h2>پشتیبان‌گیری</h2><p>هفته‌ای یک بار این دکمه را بزنید و «Save to Files» را انتخاب کنید.</p><p class="b">${last?"آخرین پشتیبان: "+fa(Math.floor((Date.now()-last)/864e5))+" روز پیش":"⚠️ هنوز پشتیبان نگرفته‌اید"}</p><button class="p big" data-a="bk">💾 گرفتن پشتیبان</button>
+    <label>برگرداندن از فایل پشتیبان<input type="file" id="file" accept=".json,application/json"></label>`;
+  }
+}
+function range(a,b,wh){const days=[];Object.keys(months).sort().forEach(id=>Object.keys(months[id].days||{}).sort().forEach(dd=>{const d=id.slice(1)+"-"+dd;if(d>=a&&d<=b){const x=day(d);if(wh)x.rows=x.rows.filter(r=>r.wh===wh),x.tip=0,x.exp=[];if(x.rows.length||x.tip||x.exp.length)days.push({d,...x})}}));
+return{days,rows:days.flatMap(x=>x.rows.map(r=>({...r,d:x.d}))),exp:days.flatMap(x=>x.exp.map(e=>({...e,d:x.d})))}}
+const month=()=>range(date.slice(0,8)+"01",date.slice(0,8)+"31");
+
+function openForm(kind,i){
+  const d=date,isRow=kind==="row",key=isRow?"rows":"exp",old=day(d)[key][i]||{},D=$("#dlg");
+  const money=(n,l,v)=>`<label>${l}<input name="${n}" class="money" inputmode="numeric" value="${v?fa(v):""}"></label>`;
+  D.innerHTML=`<form method="dialog" id="ef"><b>${isRow?"📦 بار":"💸 خرج"} — ${show(d)}</b>${isRow?
+  `<label>انبار<input name="wh" autocomplete="off" placeholder="بنویسید یا از پایین بزنید" value="${esc(old.wh)}"></label><div class="chips" id="chips"></div>
+  ${money("fare","💰 کرایه (تومان)",old.fare)}${money("com","➖ کمیسیون",old.com)}${money("pre","💳 پیشکرایه (واریزی)",old.pre)}<div class="card kv"><span>کل مبلغ</span><b id="all">${fa(full(old))}</b></div><div class="card kv in"><span>✅ صافی</span><b id="net">${fa(full(old)-(old.com||0))}</b></div>`:
+  `<label>عنوان<input name="title" value="${esc(old.title)}"></label>${money("fare","مبلغ (تومان)",old.fare)}`}
+  <label>توضیحات<input name="note" value="${esc(old.note)}"></label><div class="row" style="margin-top:14px"><button class="p" value="ok">✔ ثبت</button><button type="button" data-x="close">بستن</button>${i!=null?'<button type="button" class="d" data-x="del">🗑 حذف</button>':""}</div>${isRow&&i==null?'<button class="big" value="more">➕ ثبت و یکی دیگر از همین انبار</button>':""}</form>`;
+  const F=$("#ef");
+  if(isRow){const inp=F.elements.wh,box=$("#chips");const chips=q=>box.innerHTML=allWH().filter(w=>en(w).includes(en(q))).map(w=>`<button type="button" data-w="${esc(w)}">${esc(w)}</button>`).join("");chips("");inp.oninput=()=>chips(inp.value.trim())}
+  const commit=fn=>{const x=copy(day(d));fn(x[key]);if(!saveDay(d,x))return false;D.close();render();return true};
+  F.onsubmit=e=>{e.preventDefault();const g=n=>F.elements[n].value.trim(),first=isRow?"wh":"title";
+    if(!g(first))return F.elements[first].focus();
+    const r=isRow?{wh:g("wh"),fare:num(g("fare")),pre:num(g("pre")),com:num(g("com")),note:g("note")}:{title:g("title"),fare:num(g("fare")),note:g("note")};
+    const more=e.submitter?.value==="more";
+    if(!commit(a=>i!=null?a[i]=r:a.push(r)))return;
+    if(isRow&&!allWH().includes(r.wh))persist(months,{wh:[...lists.wh,r.wh]});
+    if(more){openForm("row",null);$("#ef").elements.wh.value=r.wh;$("#chips").innerHTML=""}};
+  F.onclick=e=>{const w=e.target.dataset.w;if(w){F.elements.wh.value=w;$("#chips").innerHTML="";return}
+    const b=e.target.dataset.x;if(b==="close")D.close();if(b==="del"){if(e.target.dataset.sure)commit(a=>a.splice(i,1));else{e.target.dataset.sure=1;e.target.textContent="مطمئنید؟"}}};
+  D.showModal();
+}
+
+function tables(kind){
+  const d=kind==="d",R=d?range(date,date):range(from,to,filter),t=totals(R.rows),tips=sum(R.days,x=>x.tip),ex=sum(R.exp,e=>e.fare);
+  const main=[["تاریخ","انبار","کرایه","پیشکرایه","کل مبلغ","کمیسیون","صافی","توضیحات"],...R.rows.map(r=>[show(r.d),r.wh,r.fare||0,r.pre||0,full(r),r.com||0,full(r)-(r.com||0),r.note]),["جمع کل","",t.fare,t.pre,t.all,t.com,t.net,""]];
+  const by=[["انبار","کل مبلغ","کمیسیون","صافی"],...[...new Set(R.rows.map(r=>r.wh))].map(w=>{const s=totals(R.rows.filter(r=>r.wh===w));return[w,s.all,s.com,s.net]}),["جمع کل",t.all,t.com,t.net]];
+  const out=[["بارها",main],["صافی انبارها",by]];
+  if(R.exp.length)out.push(["خرج‌کرد",[["تاریخ","عنوان","مبلغ","توضیحات"],...R.exp.map(e=>[show(e.d),e.title,e.fare,e.note]),["جمع کل","",ex,""]]]);
+  if(d||!filter)out.push(["حساب آخر",[["شرح","مبلغ"],["کل مبلغ",t.all],["کل کمیسیون و انعام",t.com+tips],["کل صافی",t.net-tips],["کل خرج‌کرد",ex]]]);
+  return{out,name:d?date:from+"_"+to,title:"دفتر کل بار — "+(d?show(date):"از "+show(from)+" تا "+show(to))+(!d&&filter?" — "+filter:"")};
+}
+async function share(name,blob){
+  const f=new File([blob],name,{type:blob.type});
+  if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return true}catch(e){return false}}
+  const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);return true}
+const CRC=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
+function zip(files){const E=new TextEncoder(),out=[],cen=[];let off=0,clen=0;
+  const head=a=>{const b=[];a.forEach(([v,n])=>{for(let i=0;i<n;i++)b.push((v>>>(8*i))&255)});return new Uint8Array(b)};
+  for(const[name,text]of files){const n=E.encode(name),d=E.encode(text);let c=~0;for(const x of d)c=CRC[(c^x)&255]^(c>>>8);c=~c>>>0;
+    const com=[[20,2],[0x800,2],[0,2],[0,2],[33,2],[c,4],[d.length,4],[d.length,4],[n.length,2],[0,2]];
+    const h=head([[0x04034b50,4],...com]),e=head([[0x02014b50,4],[20,2],...com,[0,2],[0,2],[0,2],[0,4],[off,4]]);
+    out.push(h,n,d);cen.push(e,n);off+=h.length+n.length+d.length;clen+=e.length+n.length}
+  return new Blob([...out,...cen,head([[0x06054b50,4],[0,4],[files.length,2],[files.length,2],[clen,4],[off,4],[0,2]])],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})}
+function xlsx(sheets){
+  const x=v=>String(v??"").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,"").replace(/[&<>"]/g,c=>"&#"+c.charCodeAt(0)+";");
+  const H='<?xml version="1.0" encoding="UTF-8"?>',NS='http://schemas.openxmlformats.org/',M=NS+'spreadsheetml/2006/main',R=NS+'officeDocument/2006/relationships',CT='application/vnd.openxmlformats-officedocument.spreadsheetml.';
+  const rels=a=>H+`<Relationships xmlns="${NS}package/2006/relationships">${a.map(([t,f],i)=>`<Relationship Id="rId${i+1}" Type="${R}/${t}" Target="${f}"/>`).join("")}</Relationships>`;
+  const col=i=>String.fromCharCode(65+i);
+  return zip([
+    ["[Content_Types].xml",H+`<Types xmlns="${NS}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CT}sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${CT}styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/s${i+1}.xml" ContentType="${CT}worksheet+xml"/>`).join("")}</Types>`],
+    ["_rels/.rels",rels([["officeDocument","xl/workbook.xml"]])],
+    ["xl/workbook.xml",H+`<workbook xmlns="${M}" xmlns:r="${R}"><sheets>${sheets.map(([n],i)=>`<sheet name="${x(n)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels",rels([...sheets.map((_,i)=>["worksheet",`worksheets/s${i+1}.xml`]),["styles","styles.xml"]])],
+    ["xl/styles.xml",H+`<styleSheet xmlns="${M}"><fonts count="1"><font><sz val="12"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf numFmtId="3" applyNumberFormat="1"/></cellXfs></styleSheet>`],
+    ...sheets.map(([,a],i)=>[`xl/worksheets/s${i+1}.xml`,H+`<worksheet xmlns="${M}"><sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews><cols>${a[0].map((_,j)=>`<col min="${j+1}" max="${j+1}" width="${/توضیحات/.test(a[0][j])?36:18}" customWidth="1"/>`).join("")}</cols><sheetData>${a.map((r,y)=>`<row r="${y+1}">${r.map((v,j)=>typeof v==="number"?`<c r="${col(j)}${y+1}" s="1"><v>${v}</v></c>`:`<c r="${col(j)}${y+1}" t="inlineStr"><is><t>${x(v)}</t></is></c>`).join("")}</row>`).join("")}</sheetData></worksheet>`])
+  ])}
+function excel(k){const T=tables(k);share(`bar-${T.name}.xlsx`,xlsx(T.out))}
+function text(k){
+  const d=k==="d",R=d?range(date,date):range(from,to,filter),t=totals(R.rows),tips=sum(R.days,x=>x.tip),ex=sum(R.exp,e=>e.fare);
+  const msg=[`تاریخ: ${d?show(date):show(from)+" تا "+show(to)}`+(!d&&filter?`\nانبار: ${filter}`:""),`کل مبلغ: ${fa(t.all)} تومان`,`کل کمیسیون و انعام: ${fa(t.com+tips)} تومان`,`کل صافی: ${fa(t.net-tips)} تومان`,...(!d&&filter?[]:[`کل خرج‌کرد: ${fa(ex)} تومان`])].join("\n");
+  const D=$("#dlg");D.innerHTML=`<textarea rows="7" readonly></textarea><div class="row"><button class="p" id="cp">📋 کپی</button><button id="sh">📤 ارسال</button><button id="cl">بستن</button></div>`;
+  D.querySelector("textarea").value=msg;D.showModal();
+  $("#cp").onclick=async e=>{try{await navigator.clipboard.writeText(msg);e.target.textContent="✓ کپی شد"}catch(_){D.querySelector("textarea").select()}};
+  $("#sh").onclick=()=>navigator.share?.({text:msg}).catch(()=>{});$("#cl").onclick=()=>D.close();
+}
+// PDF: هر صفحه روی canvas رسم می‌شود تا فارسی درست دیده شود
+function pages(T){
+  const W=1754,H=1240,P=50,LH=30,out=[];let c,g,y;
+  const font=b=>g.font=`${b?700:400} 20px -apple-system,Tahoma`;
+  const page=()=>{c=document.createElement("canvas");c.width=W;c.height=H;g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,W,H);g.direction="rtl";g.textAlign="right";g.textBaseline="middle";g.fillStyle="#000";font(1);g.fillText(T.title,W-P,P);y=P+40;out.push(c)};
+  const wrap=(s,w)=>{const L=[];let l="";String(s).split(/\s+/).forEach(word=>{let n=l?l+" "+word:word;if(g.measureText(n).width<=w){l=n;return}if(l)L.push(l);l="";for(const ch of word){if(g.measureText(l+ch).width>w){L.push(l);l=""}l+=ch}});L.push(l);return L.slice(0,30)};
+  page();
+  T.out.forEach(([name,a])=>{
+    const wt=a[0].map(h=>/توضیحات/.test(h)?2.4:/انبار|تاریخ|کرایه|مبلغ|کمیسیون|صافی|شرح|عنوان/.test(h)?1.5:1),tot=sum(wt,v=>v),w=wt.map(v=>v/tot*(W-2*P));
+    const row=(r,head)=>{font(head);const cells=r.map((v,i)=>wrap(typeof v==="number"?fa(v):v??"",w[i]-10)),h=Math.max(...cells.map(x=>x.length))*LH+10;
+      if(y+h>H-P){page();if(!head)row(a[0],true);font(head)}
+      let x=W-P;cells.forEach((L,i)=>{g.fillStyle=head?"#dde5e1":"#fff";g.fillRect(x-w[i],y,w[i],h);g.strokeStyle="#777";g.strokeRect(x-w[i],y,w[i],h);g.fillStyle="#000";L.forEach((l,j)=>g.fillText(l,x-5,y+20+j*LH));x-=w[i]});y+=h};
+    if(y+130>H-P)page();
+    font(1);g.fillText(name,W-P,y+18);y+=40;
+    a.forEach((r,i)=>row(r,i===0||r[0]==="جمع کل"));y+=20;
+  });
+  return out;
+}
+function makePdf(imgs){
+  const enc=new TextEncoder(),parts=[],off=[];let len=0;
+  const add=p=>{if(typeof p==="string")p=enc.encode(p);parts.push(p);len+=p.length};
+  const obj=(n,...b)=>{off[n]=len;add(n+" 0 obj\n");b.forEach(add);add("\nendobj\n")};
+  add("%PDF-1.4\n");obj(1,"<</Type/Catalog/Pages 2 0 R>>");
+  obj(2,`<</Type/Pages/Count ${imgs.length}/Kids[${imgs.map((_,i)=>3+i*3+" 0 R").join(" ")}]>>`);
+  imgs.forEach((c,i)=>{const n=3+i*3,b=atob(c.toDataURL("image/jpeg",.92).split(",")[1]),j=Uint8Array.from(b,x=>x.charCodeAt(0)),s="q 842 0 0 595 0 0 cm /I Do Q";
+    obj(n,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 842 595]/Resources<</XObject<</I ${n+2} 0 R>>>>/Contents ${n+1} 0 R>>`);
+    obj(n+1,`<</Length ${s.length}>>\nstream\n${s}\nendstream`);
+    obj(n+2,`<</Type/XObject/Subtype/Image/Width ${c.width}/Height ${c.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.length}>>\nstream\n`,j,"\nendstream")});
+  const x=len,N=3+imgs.length*3;add(`xref\n0 ${N}\n0000000000 65535 f \n`);for(let n=1;n<N;n++)add(String(off[n]).padStart(10,"0")+" 00000 n \n");
+  add(`trailer\n<</Size ${N}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`);
+  return new Blob(parts,{type:"application/pdf"});
+}
+function pdf(k){const T=tables(k);share(`bar-${T.name}.pdf`,makePdf(pages(T)))}
+
+async function restore(file){
+  try{const b=JSON.parse(await file.text());if(b.app!=="daftar-bar")throw 0;
+    const m=copy(months);for(const[id,v]of Object.entries(b.months))if(/^m\d{4}-\d\d$/.test(id)){m[id]??={days:{}};Object.assign(m[id].days,v.days)}
+    if(persist(m,{wh:[...new Set([...lists.wh,...(b.lists?.wh||[])])]})){$("#status").textContent="✓ بازیابی شد";render()}
+  }catch(e){alert("این فایل پشتیبان معتبر نیست")}
+}
+document.addEventListener("click",e=>{
+  const n=e.target.closest("nav button");if(n){if(ready){tab=n.dataset.t;render();scrollTo(0,0)}return}
+  const b=e.target.closest("#view [data-a]");if(!b)return;const a=b.dataset.a;
+  if(a==="row"||a==="exp")openForm(a,b.dataset.i!=null?+b.dataset.i:null);
+  else if(a==="prev"||a==="next"){date=shift(date,a==="prev"?-1:1);render()}
+  else if(a==="today"){date=today();render()}
+  else if(a==="td"||a==="tr")text(a[1]);else if(a==="xd"||a==="xr")excel(a[1]);else if(a==="pd"||a==="pr")pdf(a[1]);
+  else if(a==="bk")share(`bar-backup-${today()}.json`,new Blob([JSON.stringify({app:"daftar-bar",months,lists})],{type:"application/json"})).then(ok=>{if(ok){localStorage.setItem(KEY+"-bk",Date.now());render()}});
+});
+document.addEventListener("input",e=>{const t=e.target;if(!t.classList.contains("money"))return;const v=num(t.value);t.value=v?fa(v):"";const n=$("#net");if(n&&t.form.id==="ef"){const g=k=>num(t.form.elements[k].value),all=g("fare")+g("pre");$("#all").textContent=fa(all);n.textContent=(all<g("com")?"-":"")+fa(Math.abs(all-g("com")))}});
+document.addEventListener("change",e=>{
+  const w=e.target.closest("[data-date]");
+  if(w){const[d,m,y]=[...w.children].map(s=>+s.value),v=`${y}-${pad(m)}-${pad(Math.min(d,mlen(y,m)))}`,k=w.dataset.date;if(k==="date")date=v;else if(k==="from")from=v;else to=v;render()}
+  else if(e.target.id==="filter"){filter=e.target.value;render()}
+  else if(e.target.id==="file"&&e.target.files[0])restore(e.target.files[0]);
+});
+document.addEventListener("submit",e=>{
+  const f=e.target;
+  if(f.id==="tip"){e.preventDefault();const x=copy(day(date));x.tip=num(f.querySelector("input").value);document.activeElement.blur();if(saveDay(date,x))render()}
+});
+
+try{const t=localStorage.getItem(KEY);if(t){const o=JSON.parse(t);months=o.months;lists=o.lists}ready=true;$("#status").textContent="✓ اطلاعات روی همین گوشی است";render()}
+catch(e){$("#status").textContent="⚠️ خواندن اطلاعات ممکن نشد. چیزی پاک نکنید؛ Private Browsing را خاموش کنید."}
+navigator.storage?.persist?.();
+if("serviceWorker"in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{$("#status").textContent="✓ آماده استفاده بدون اینترنت"}).catch(()=>{});
+</script>
+</body>
+</html>
